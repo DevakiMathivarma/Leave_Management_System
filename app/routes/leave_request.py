@@ -83,12 +83,11 @@ def get_leave(leave_id: int,db: Session = Depends(get_db)):
         detail="Leave request not found"
     )
 
-
 # update leave request
 @router.put("/leaves/{leave_id}", response_model=LeaveResponse)
-def update_leave(leave_id: int,leave_data: LeaveUpdate, db: Session = Depends(get_db)):
+def update_leave(leave_id: int,leave_data: LeaveUpdate,db: Session = Depends(get_db)):
 
-    leave = db.query(LeaveRequest).filter( LeaveRequest.id == leave_id).first()
+    leave = db.query(LeaveRequest).filter(LeaveRequest.id == leave_id).first()
 
     if not leave:
         raise HTTPException(
@@ -100,6 +99,26 @@ def update_leave(leave_id: int,leave_data: LeaveUpdate, db: Session = Depends(ge
         raise HTTPException(
             status_code=400,
             detail="Approved leave cannot be modified"
+        )
+
+    # getting new dates if provided, otherwise keeping the old dates
+    new_start_date = (leave_data.start_date if leave_data.start_date is not None else leave.start_date)
+
+    new_end_date = (leave_data.end_date if leave_data.end_date is not None else leave.end_date)
+
+    # checking the  overlapping leaves
+    overlapping_leave = db.query(LeaveRequest).filter(
+        LeaveRequest.employee_id == leave.employee_id,
+        LeaveRequest.id != leave_id,
+        # Check all other leaves of this employee except the current leave being edited.
+        LeaveRequest.start_date <= new_end_date,
+        LeaveRequest.end_date >= new_start_date
+    ).first()
+
+    if overlapping_leave:
+        raise HTTPException(
+            status_code=400,
+            detail="Overlapping leave request exists"
         )
 
     update_data = leave_data.model_dump(
